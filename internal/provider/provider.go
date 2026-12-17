@@ -3,8 +3,10 @@ package provider
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -25,7 +27,11 @@ var _ provider.Provider = &agentmailProvider{}
 
 type agentmailProvider struct {
 	version string
+	// Set only by tests, to reach a local fake API over TLS it trusts.
+	httpClient *http.Client
 }
+
+var httpsURL = regexp.MustCompile(`^https://[^\s/?#]+[^\s]*$`)
 
 type providerModel struct {
 	APIKey  types.String `tfsdk:"api_key"`
@@ -108,13 +114,17 @@ func (p *agentmailProvider) Configure(ctx context.Context, req provider.Configur
 		return
 	}
 
-	c := client.New(baseURL, apiKey, "terraform-provider-agentmail/"+p.version)
+	var options []client.Option
+	if p.httpClient != nil {
+		options = append(options, client.WithHTTPClient(p.httpClient))
+	}
+	c := client.New(baseURL, apiKey, "terraform-provider-agentmail/"+p.version, options...)
 	resp.DataSourceData = c
 	resp.ResourceData = c
 }
 
 func (p *agentmailProvider) Resources(_ context.Context) []func() resource.Resource {
-	return []func() resource.Resource{}
+	return []func() resource.Resource{NewWebhookResource}
 }
 
 func (p *agentmailProvider) DataSources(_ context.Context) []func() datasource.DataSource {

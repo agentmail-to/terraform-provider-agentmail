@@ -1,0 +1,216 @@
+package provider
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
+
+	"github.com/agentmail-to/terraform-provider-agentmail/internal/client"
+)
+
+// fakeAPI is an in-memory stand-in for the parts of the AgentMail API the provider calls, behaving as the API does
+// where the provider depends on it: URLs normalized, creates idempotent on client_id, a rotation's Idempotency-Key
+// returning its first answer. Acceptance tests (TF_ACC) run the same steps against the real API.
+type fakeAPI struct {
+	t        *testing.T
+	server   *httptest.Server
+	mu       sync.Mutex
+	webhooks map[string]*client.Webhook
+	rotated  map[string]*client.Webhook
+	next     int
+}
+
+func newFakeAPI(t *testing.T) *fakeAPI {
+	f := &fakeAPI{t: t, webhooks: map[string]*client.Webhook{}, rotated: map[string]*client.Webhook{}}
+	f.server = httptest.NewTLSServer(http.HandlerFunc(f.handle))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+// Provider factories whose provider trusts the fake's TLS certificate. Configs set base_url to f.server.URL.
+func (f *fakeAPI) factories() map[string]func() (tfprotov6.ProviderServer, error) {
+	return map[string]func() (tfprotov6.ProviderServer, error){
+		"agentmail": providerserver.NewProtocol6WithError(&agentmailProvider{version: "test", httpClient: f.server.Client()}),
+	}
+}
+
+func (f *fakeAPI) providerConfig() string {
+	return fmt.Sprintf("provider \"agentmail\" {\n  api_key  = \"am_test\"\n  base_url = %q\n}\n", f.server.URL)
+}
+
+// Webhook returns a copy of the stored webhook named by id or client_id.
+func (f *fakeAPI) Webhook(id string) *client.Webhook {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if w := f.find(id); w != nil {
+		copied := *w
+		return &copied
+	}
+	return nil
+}
+
+// Change edits a stored webhook out of band, as the console would.
+func (f *fakeAPI) Change(id string, edit func(*client.Webhook)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	edit(f.find(id))
+}
+
+func (f *fakeAPI) find(id string) *client.Webhook {
+	if w, ok := f.webhooks[id]; ok {
+		return w
+	}
+	for _, w := range f.webhooks {
+		if w.ClientID != "" && w.ClientID == id {
+			return w
+		}
+	}
+	return nil
+}
+
+func (f *fakeAPI) Count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.webhooks)
+}
+
+func normalizeURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	u.Host = strings.ToLower(u.Host)
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String()
+}
+
+func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Header.Get("Authorization") != "Bearer am_test" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"name": "UnauthorizedError"})
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/v0")
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+
+	switch {
+	case r.Method == http.MethodPost && path == "/webhooks":
+		var body client.CreateWebhook
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if existing := f.find(body.ClientID); body.ClientID != "" && existing != nil {
+			writeJSON(w, http.StatusOK, existing)
+			return
+		}
+		f.next++
+		webhook := &client.Webhook{
+			WebhookID: fmt.Sprintf("ep_%d", f.next), ClientID: body.ClientID, URL: normalizeURL(body.URL),
+			Description: body.Description, EventTypes: body.EventTypes, PodIDs: body.PodIDs,
+			InboxIDs: lower(body.InboxIDs), Enabled: true, Secret: fmt.Sprintf("whsec_%d_0", f.next),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		f.webhooks[webhook.WebhookID] = webhook
+		writeJSON(w, http.StatusOK, webhook)
+
+	case strings.HasPrefix(path, "/webhooks/"):
+		rest := strings.TrimPrefix(path, "/webhooks/")
+		id, action, _ := strings.Cut(rest, "/")
+		webhook := f.find(id)
+		if webhook == nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"name": "NotFoundError", "message": "Webhook not found"})
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && action == "":
+			writeJSON(w, http.StatusOK, webhook)
+		case r.Method == http.MethodPatch && action == "":
+			var body map[string]json.RawMessage
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for key, raw := range body {
+				switch key {
+				case "url":
+					var v string
+					_ = json.Unmarshal(raw, &v)
+					webhook.URL = normalizeURL(v)
+				case "description":
+					var v *string
+					_ = json.Unmarshal(raw, &v)
+					webhook.Description = ""
+					if v != nil {
+						webhook.Description = *v
+					}
+				case "event_types":
+					_ = json.Unmarshal(raw, &webhook.EventTypes)
+				case "enabled":
+					_ = json.Unmarshal(raw, &webhook.Enabled)
+				case "add_pod_ids", "remove_pod_ids", "add_inbox_ids", "remove_inbox_ids":
+					var ids []string
+					_ = json.Unmarshal(raw, &ids)
+					target := &webhook.PodIDs
+					if strings.Contains(key, "inbox") {
+						target, ids = &webhook.InboxIDs, lower(ids)
+					}
+					if strings.HasPrefix(key, "add_") {
+						for _, id := range ids {
+							if !slices.Contains(*target, id) {
+								*target = append(*target, id)
+							}
+						}
+					} else {
+						*target = slices.DeleteFunc(*target, func(id string) bool { return slices.Contains(ids, id) })
+					}
+				default:
+					writeJSON(w, http.StatusBadRequest, map[string]string{"name": "ValidationError", "message": "unknown field " + key})
+					return
+				}
+			}
+			webhook.UpdatedAt = now
+			writeJSON(w, http.StatusOK, webhook)
+		case r.Method == http.MethodPost && action == "rotate-secret":
+			key := r.Header.Get("Idempotency-Key")
+			if first, ok := f.rotated[key]; ok && key != "" {
+				writeJSON(w, http.StatusOK, first)
+				return
+			}
+			webhook.Secret = webhook.Secret + "r"
+			webhook.UpdatedAt = now
+			copied := *webhook
+			f.rotated[key] = &copied
+			writeJSON(w, http.StatusOK, webhook)
+		case r.Method == http.MethodDelete && action == "":
+			delete(f.webhooks, webhook.WebhookID)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]string{"name": "NotFoundError"})
+		}
+
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"name": "NotFoundError"})
+	}
+}
+
+func lower(values []string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = strings.ToLower(v)
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
