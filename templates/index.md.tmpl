@@ -1,0 +1,22 @@
+---
+page_title: "AgentMail Provider"
+description: |-
+  Manage AgentMail organization configuration, such as webhooks and domains.
+---
+
+# AgentMail Provider
+
+Manage the configuration of an [AgentMail](https://agentmail.to) organization as code: webhooks, domains and
+other organization-level objects.
+
+Each provider configuration manages one organization, with that organization's API key. An application that runs
+one organization per environment, such as production and staging, configures one provider alias for each. The
+key needs only the permissions for the objects it manages.
+
+Pods and inboxes that an application creates at runtime, such as one pod per tenant, are left to the application.
+
+## Example Usage
+
+{{tffile "examples/provider/provider.tf"}}
+
+{{ .SchemaMarkdown | trimspace }}
