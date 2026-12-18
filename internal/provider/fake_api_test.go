@@ -28,10 +28,19 @@ type fakeAPI struct {
 	webhooks map[string]*client.Webhook
 	rotated  map[string]*client.Webhook
 	next     int
+	domains  map[string]*client.Domain
+	// Domains whose inboxes block their delete, and how many more gets of a domain leave its records out.
+	domainInboxes  map[string]bool
+	recordlessGets map[string]int
+	verifyCalls    map[string]int
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
-	f := &fakeAPI{t: t, webhooks: map[string]*client.Webhook{}, rotated: map[string]*client.Webhook{}}
+	f := &fakeAPI{
+		t: t, webhooks: map[string]*client.Webhook{}, rotated: map[string]*client.Webhook{},
+		domains: map[string]*client.Domain{}, domainInboxes: map[string]bool{}, recordlessGets: map[string]int{},
+		verifyCalls: map[string]int{},
+	}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.server.Close)
 	return f
@@ -105,6 +114,10 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v0")
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+
+	if f.handleDomain(w, r, path, now) {
+		return
+	}
 
 	switch {
 	case r.Method == http.MethodPost && path == "/webhooks":

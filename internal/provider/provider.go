@@ -124,7 +124,7 @@ func (p *agentmailProvider) Configure(ctx context.Context, req provider.Configur
 }
 
 func (p *agentmailProvider) Resources(_ context.Context) []func() resource.Resource {
-	return []func() resource.Resource{NewWebhookResource}
+	return []func() resource.Resource{NewWebhookResource, NewDomainResource}
 }
 
 func (p *agentmailProvider) DataSources(_ context.Context) []func() datasource.DataSource {
