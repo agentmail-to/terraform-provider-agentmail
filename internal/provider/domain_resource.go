@@ -312,26 +312,32 @@ func (r *domainResource) ImportState(ctx context.Context, req resource.ImportSta
 
 // Reads the domain with its records, waiting a little for them when the API's DNS check is slow, and sets state.
 func (r *domainResource) readIntoState(ctx context.Context, id string, plan domainModel, state stateSetter, diags *diag.Diagnostics) {
-	domain, err := r.client.GetDomain(ctx, id)
-	for _, wait := range recordsWait {
-		if err != nil || len(domain.Records) > 0 {
-			break
-		}
-		if sleepErr := r.sleep(ctx, wait); sleepErr != nil {
-			err = sleepErr
-			break
-		}
-		domain, err = r.client.GetDomain(ctx, id)
-	}
-	if err == nil && len(domain.Records) == 0 {
-		err = fmt.Errorf("AgentMail returned domain %s without its DNS records; run apply again", id)
-	}
+	domain, err := getDomainWithRecords(ctx, r.client, r.sleep, id)
 	if err != nil {
 		diags.Append(state.SetAttribute(ctx, path.Root("id"), id)...)
 		diags.AddError("Reading AgentMail domain", err.Error())
 		return
 	}
 	diags.Append(state.Set(ctx, domainFromAPI(domain, plan, diags))...)
+}
+
+// Reads a domain with its records, waiting a little for them when the API's DNS check is slow to list them, and fails
+// rather than answer without them: a for_each over an empty map would plan to delete every DNS record.
+func getDomainWithRecords(ctx context.Context, c *client.Client, sleep func(context.Context, time.Duration) error, id string) (*client.Domain, error) {
+	domain, err := c.GetDomain(ctx, id)
+	for _, wait := range recordsWait {
+		if err != nil || len(domain.Records) > 0 {
+			break
+		}
+		if sleepErr := sleep(ctx, wait); sleepErr != nil {
+			return nil, sleepErr
+		}
+		domain, err = c.GetDomain(ctx, id)
+	}
+	if err == nil && len(domain.Records) == 0 {
+		err = fmt.Errorf("AgentMail returned domain %s without its DNS records; run again", id)
+	}
+	return domain, err
 }
 
 type stateSetter interface {
