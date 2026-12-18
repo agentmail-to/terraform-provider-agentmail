@@ -288,7 +288,12 @@ func (r *webhookResource) Update(ctx context.Context, req resource.UpdateRequest
 			}
 			return
 		}
+		// Read back: the API finishes the rotation's bookkeeping after it answers, so updated_at in the answer is
+		// already stale. The read returns the new secret.
 		webhook = rotated
+		if read, err := r.client.GetWebhook(ctx, id); err == nil {
+			webhook = keepSecret(read, rotated)
+		}
 	}
 
 	if webhook == nil {
