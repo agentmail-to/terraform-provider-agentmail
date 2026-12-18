@@ -1,0 +1,3 @@
+# By webhook ID, or by client_id. The signing secret is read back, so it can move into a secrets manager without a
+# rotation.
+terraform import agentmail_webhook.app ep_2kQ9...
