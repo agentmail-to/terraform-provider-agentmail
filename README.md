@@ -7,7 +7,7 @@ terraform {
   required_providers {
     agentmail = {
       source  = "agentmail-to/agentmail"
-      version = "~> 1.0"
+      version = "~> 0.1"
     }
   }
 }
