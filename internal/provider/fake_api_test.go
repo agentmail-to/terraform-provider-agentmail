@@ -130,6 +130,26 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.Method == http.MethodGet && path == "/webhooks":
+		// Two to a page, so a list follows next_page_token; newest first, with no secrets, as the API lists them.
+		var all []client.Webhook
+		for _, webhook := range f.webhooks {
+			listed := *webhook
+			listed.Secret = ""
+			all = append(all, listed)
+		}
+		slices.SortFunc(all, func(a, b client.Webhook) int { return strings.Compare(b.WebhookID, a.WebhookID) })
+		start := 0
+		if token := r.URL.Query().Get("page_token"); token != "" {
+			_, _ = fmt.Sscanf(token, "page-%d", &start)
+		}
+		end := min(start+2, len(all))
+		page := map[string]any{"count": end - start, "webhooks": all[start:end]}
+		if end < len(all) {
+			page["next_page_token"] = fmt.Sprintf("page-%d", end)
+		}
+		writeJSON(w, http.StatusOK, page)
+
 	case r.Method == http.MethodPost && path == "/webhooks":
 		var body client.CreateWebhook
 		_ = json.NewDecoder(r.Body).Decode(&body)
