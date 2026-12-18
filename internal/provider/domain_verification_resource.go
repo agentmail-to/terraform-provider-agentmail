@@ -124,20 +124,27 @@ func (r *domainVerificationResource) waitForVerified(ctx context.Context, id str
 	if err != nil {
 		return nil, err
 	}
+	// The deadline can pass during a request as well as between them: either way, the answer is the timeout's.
+	failed := func(err error) error {
+		if ctx.Err() != nil {
+			err = fmt.Errorf("not verified within %s", timeout)
+		}
+		return notVerified(domain, err)
+	}
 	var lastAsk time.Time
 	for domain.Status != "VERIFIED" {
 		if lastAsk.IsZero() || time.Since(lastAsk) >= verificationRetryInterval {
 			if err := r.client.VerifyDomain(ctx, id); err != nil {
-				return nil, notVerified(domain, err)
+				return nil, failed(err)
 			}
 			lastAsk = time.Now()
 		}
 		if err := sleepContext(ctx, verificationPollInterval); err != nil {
-			return nil, notVerified(domain, fmt.Errorf("not verified within %s", timeout))
+			return nil, failed(err)
 		}
 		next, err := r.client.GetDomain(ctx, id)
 		if err != nil {
-			return nil, notVerified(domain, err)
+			return nil, failed(err)
 		}
 		domain = next
 	}
