@@ -39,6 +39,7 @@ type fakeAPI struct {
 	// Addresses whose inbox is being deleted, and for how many more requests.
 	inboxDeleting map[string]int
 	apiKeys       map[string]*client.APIKey
+	pods          map[string]*client.Pod
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -47,6 +48,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		domains: map[string]*client.Domain{}, domainInboxes: map[string]bool{}, recordlessGets: map[string]int{},
 		verifyCalls: map[string]int{}, verifiesAfterGets: map[string]int{},
 		inboxes: map[string]*client.Inbox{}, inboxDeleting: map[string]int{}, apiKeys: map[string]*client.APIKey{},
+		pods: map[string]*client.Pod{},
 	}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.server.Close)
@@ -122,7 +124,8 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v0")
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
-	if f.handleDomain(w, r, path, now) || f.handleAPIKey(w, r, path, now) || f.handleInbox(w, r, path, now) {
+	if f.handleDomain(w, r, path, now) || f.handleAPIKey(w, r, path, now) || f.handleInbox(w, r, path, now) ||
+		f.handlePod(w, r, path) {
 		return
 	}
 
