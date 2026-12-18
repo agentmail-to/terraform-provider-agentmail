@@ -41,6 +41,8 @@ jobs:
     concurrency: acceptance
     env:
       AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_TEST_API_KEY }}
+      # A domain of the test organization that is already verified, for agentmail_domain_verification. Optional.
+      AGENTMAIL_TEST_VERIFIED_DOMAIN: ${{ vars.AGENTMAIL_TEST_VERIFIED_DOMAIN }}
     steps:
       - uses: actions/checkout@v4
         if: env.AGENTMAIL_API_KEY != ''
