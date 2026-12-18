@@ -106,6 +106,16 @@ func (f *fakeAPI) handleDomain(w http.ResponseWriter, r *http.Request, path, now
 	}
 	switch {
 	case r.Method == http.MethodGet && action == "":
+		// After a verify call the domain verifies, at once or after verifiesAfterGets more gets; -1 never.
+		if f.verifyCalls[id] > 0 && d.Status != "VERIFIED" {
+			left, counted := f.verifiesAfterGets[id]
+			switch {
+			case !counted || left == 0:
+				d.Status = "VERIFIED"
+			case left > 0:
+				f.verifiesAfterGets[id] = left - 1
+			}
+		}
 		if f.recordlessGets[id] > 0 {
 			f.recordlessGets[id]--
 			writeJSON(w, http.StatusOK, d)

@@ -33,13 +33,15 @@ type fakeAPI struct {
 	domainInboxes  map[string]bool
 	recordlessGets map[string]int
 	verifyCalls    map[string]int
+	// After a verify call, how many more gets of the domain before it reads VERIFIED; -1 never.
+	verifiesAfterGets map[string]int
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	f := &fakeAPI{
 		t: t, webhooks: map[string]*client.Webhook{}, rotated: map[string]*client.Webhook{},
 		domains: map[string]*client.Domain{}, domainInboxes: map[string]bool{}, recordlessGets: map[string]int{},
-		verifyCalls: map[string]int{},
+		verifyCalls: map[string]int{}, verifiesAfterGets: map[string]int{},
 	}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.server.Close)
