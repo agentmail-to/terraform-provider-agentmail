@@ -92,7 +92,9 @@ func (r *apiKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				MarkdownDescription: "Permissions the key holds, such as `inbox_read` or `message_send`; the API " +
 					"reference lists them all. Not checked against a fixed list: the API refuses an unknown one. When " +
 					"not set, the key gets the provider's key's permissions, and a provider key with none set (an " +
-					"unrestricted key) creates an unrestricted key: set it to grant only what the key needs.",
+					"unrestricted key) creates an unrestricted key: set it to grant only what the key needs. A change takes up to " +
+					"5 minutes to reach requests made with the key, since AgentMail caches a key's permissions: a " +
+					"permission removed here can still be used until then.",
 				ElementType: types.StringType,
 				Optional:    true,
 				Computed:    true,
