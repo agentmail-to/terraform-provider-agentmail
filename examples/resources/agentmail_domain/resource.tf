@@ -12,7 +12,8 @@ resource "aws_route53_record" "agentmail" {
   ttl     = 300
   records = [
     each.value.type == "MX" ? "${each.value.priority} ${each.value.value}" :
-    # Route 53 takes at most 255 characters per string; the DKIM key is longer, so it is split into strings.
+    # Route 53 takes at most 255 characters per string. A new domain's DKIM value fits in one; a domain from before
+    # AgentMail used 1024-bit keys has a longer one, which this splits into strings.
     each.value.type == "TXT" ? join("\"\"", regexall(".{1,255}", each.value.value)) :
     each.value.value
   ]
