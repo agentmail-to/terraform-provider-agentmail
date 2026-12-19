@@ -95,6 +95,31 @@ func (c *Client) RotateWebhookSecret(ctx context.Context, id string, gracePeriod
 	return &out, err
 }
 
+// ListWebhooks lists every webhook in the organization, newest first, following the pages. Listed webhooks carry no
+// signing secret.
+func (c *Client) ListWebhooks(ctx context.Context) ([]Webhook, error) {
+	var all []Webhook
+	pageToken := ""
+	for {
+		path := "/webhooks?limit=100"
+		if pageToken != "" {
+			path += "&page_token=" + url.QueryEscape(pageToken)
+		}
+		var page struct {
+			Webhooks      []Webhook `json:"webhooks"`
+			NextPageToken string    `json:"next_page_token"`
+		}
+		if err := c.Do(ctx, Request{Method: http.MethodGet, Path: path}, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Webhooks...)
+		if page.NextPageToken == "" {
+			return all, nil
+		}
+		pageToken = page.NextPageToken
+	}
+}
+
 // DeleteWebhook deletes a webhook. One already gone is not an error.
 func (c *Client) DeleteWebhook(ctx context.Context, id string) error {
 	err := c.Do(ctx, Request{Method: http.MethodDelete, Path: webhookPath(id)}, nil)

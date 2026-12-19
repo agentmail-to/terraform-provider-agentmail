@@ -128,5 +128,5 @@ func (p *agentmailProvider) Resources(_ context.Context) []func() resource.Resou
 }
 
 func (p *agentmailProvider) DataSources(_ context.Context) []func() datasource.DataSource {
-	return []func() datasource.DataSource{}
+	return []func() datasource.DataSource{NewPodDataSource, NewDomainDataSource, NewWebhooksDataSource}
 }

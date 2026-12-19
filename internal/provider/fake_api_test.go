@@ -39,6 +39,7 @@ type fakeAPI struct {
 	// Addresses whose inbox is being deleted, and for how many more requests.
 	inboxDeleting map[string]int
 	apiKeys       map[string]*client.APIKey
+	pods          map[string]*client.Pod
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -47,6 +48,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		domains: map[string]*client.Domain{}, domainInboxes: map[string]bool{}, recordlessGets: map[string]int{},
 		verifyCalls: map[string]int{}, verifiesAfterGets: map[string]int{},
 		inboxes: map[string]*client.Inbox{}, inboxDeleting: map[string]int{}, apiKeys: map[string]*client.APIKey{},
+		pods: map[string]*client.Pod{},
 	}
 	f.server = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.server.Close)
@@ -122,11 +124,32 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v0")
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
-	if f.handleDomain(w, r, path, now) || f.handleAPIKey(w, r, path, now) || f.handleInbox(w, r, path, now) {
+	if f.handleDomain(w, r, path, now) || f.handleAPIKey(w, r, path, now) || f.handleInbox(w, r, path, now) ||
+		f.handlePod(w, r, path) {
 		return
 	}
 
 	switch {
+	case r.Method == http.MethodGet && path == "/webhooks":
+		// Two to a page, so a list follows next_page_token; newest first, with no secrets, as the API lists them.
+		var all []client.Webhook
+		for _, webhook := range f.webhooks {
+			listed := *webhook
+			listed.Secret = ""
+			all = append(all, listed)
+		}
+		slices.SortFunc(all, func(a, b client.Webhook) int { return strings.Compare(b.WebhookID, a.WebhookID) })
+		start := 0
+		if token := r.URL.Query().Get("page_token"); token != "" {
+			_, _ = fmt.Sscanf(token, "page-%d", &start)
+		}
+		end := min(start+2, len(all))
+		page := map[string]any{"count": end - start, "webhooks": all[start:end]}
+		if end < len(all) {
+			page["next_page_token"] = fmt.Sprintf("page-%d", end)
+		}
+		writeJSON(w, http.StatusOK, page)
+
 	case r.Method == http.MethodPost && path == "/webhooks":
 		var body client.CreateWebhook
 		_ = json.NewDecoder(r.Body).Decode(&body)
