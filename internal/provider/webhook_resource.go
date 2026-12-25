@@ -108,7 +108,7 @@ func (r *webhookResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Validators:          []validator.Set{setvalidator.SizeAtLeast(1)},
 			},
 			"inbox_ids": schema.SetAttribute{
-				MarkdownDescription: "Inboxes to receive events from, by address. With `pod_ids`, at most 10 combined.",
+				MarkdownDescription: "Inboxes to receive events from, by `inbox_id`. With `pod_ids`, at most 10 combined.",
 				ElementType:         types.StringType,
 				Optional:            true,
 				Validators:          []validator.Set{setvalidator.SizeAtLeast(1)},

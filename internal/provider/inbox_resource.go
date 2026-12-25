@@ -85,9 +85,10 @@ func (r *inboxResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				PlanModifiers:       keepState,
 			},
 			"inbox_id": schema.StringAttribute{
-				MarkdownDescription: "ID of the inbox: the email address it was created with, also after a rename.",
-				Computed:            true,
-				PlanModifiers:       keepState,
+				MarkdownDescription: "ID of the inbox: the email address it was created with, also after a rename. " +
+					"Refer to the inbox by it in other resources, rather than by `email`.",
+				Computed:      true,
+				PlanModifiers: keepState,
 			},
 			"email": schema.StringAttribute{
 				MarkdownDescription: "Email address of the inbox.",

@@ -50,7 +50,7 @@ resource "agentmail_webhook" "tenant" {
 - `client_id` (String) Caller-chosen unique name for the webhook, which makes its creation safe to retry. Generated when not set. A create with the `client_id` of an existing webhook adopts that webhook and updates it to this configuration. Changing it creates a new webhook.
 - `description` (String) Description of the webhook, up to 256 characters.
 - `enabled` (Boolean) Whether AgentMail delivers to the webhook. AgentMail disables a webhook whose deliveries have failed for 5 days; the next apply turns it back on. Defaults to `true`.
-- `inbox_ids` (Set of String) Inboxes to receive events from, by address. With `pod_ids`, at most 10 combined.
+- `inbox_ids` (Set of String) Inboxes to receive events from, by `inbox_id`. With `pod_ids`, at most 10 combined.
 - `pod_ids` (Set of String) Pods to receive events from. With `inbox_ids`, at most 10 combined.
 - `rotate_secret_trigger` (String) Change this to any new value to rotate the signing secret. The previous secret also signs deliveries for `secret_rotation_grace_period_seconds`, so the receiving application can switch to the new one without dropping deliveries.
 - `secret_rotation_grace_period_seconds` (Number) How long, in seconds, the previous secret also signs deliveries after a rotation, from 0 to 604800 (7 days). Defaults to the API's 86400 (24 hours).

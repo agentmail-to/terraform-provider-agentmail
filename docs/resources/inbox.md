@@ -51,7 +51,7 @@ resource "agentmail_inbox" "support" {
 - `created_at` (String) When the inbox was created.
 - `email` (String) Email address of the inbox.
 - `id` (String) Same as `inbox_id`.
-- `inbox_id` (String) ID of the inbox: the email address it was created with, also after a rename.
+- `inbox_id` (String) ID of the inbox: the email address it was created with, also after a rename. Refer to the inbox by it in other resources, rather than by `email`.
 
 <a id="nestedatt--signature"></a>
 ### Nested Schema for `signature`
