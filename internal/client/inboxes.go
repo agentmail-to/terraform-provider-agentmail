@@ -7,7 +7,7 @@ import (
 	"net/url"
 )
 
-// Inbox is an inbox as the API returns it. Its inbox_id is its email address.
+// Inbox is an inbox as the API returns it. Its inbox_id is the address it was created with; a rename changes its email.
 type Inbox struct {
 	InboxID     string          `json:"inbox_id"`
 	Email       string          `json:"email"`
@@ -43,8 +43,10 @@ type CreateInbox struct {
 }
 
 // UpdateInbox is the body of PATCH /inboxes/{id}. A nil field is left as it is. Signature and Metadata are pointers
-// to pointers so they can be cleared with null; a metadata key set to nil is removed and the others are merged.
+// to pointers so they can be cleared with null; a metadata key set to nil is removed and the others are merged. A new
+// Email renames the inbox, which keeps the old address as an alias.
 type UpdateInbox struct {
+	Email       *string          `json:"email,omitempty"`
 	DisplayName *string          `json:"display_name,omitempty"`
 	Status      *string          `json:"status,omitempty"`
 	Signature   **InboxSignature `json:"signature,omitempty"`
@@ -53,7 +55,7 @@ type UpdateInbox struct {
 
 // Empty reports whether the update changes nothing; the API refuses an empty one.
 func (u UpdateInbox) Empty() bool {
-	return u.DisplayName == nil && u.Status == nil && u.Signature == nil && u.Metadata == nil
+	return u.Email == nil && u.DisplayName == nil && u.Status == nil && u.Signature == nil && u.Metadata == nil
 }
 
 func inboxPath(id string) string { return "/inboxes/" + url.PathEscape(id) }
