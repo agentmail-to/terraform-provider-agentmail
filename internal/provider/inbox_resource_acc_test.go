@@ -14,7 +14,7 @@ import (
 // on agentmail.to with a random username and deletes it.
 func TestAccInbox(t *testing.T) {
 	username := "tf-acc-" + uuid.NewString()[:8]
-	config := func(settings string) string {
+	configAt := func(username, settings string) string {
 		return fmt.Sprintf(`
 resource "agentmail_inbox" "support" {
   username = %q
@@ -22,6 +22,7 @@ resource "agentmail_inbox" "support" {
 }
 `, username, settings)
 	}
+	config := func(settings string) string { return configAt(username, settings) }
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
 			if os.Getenv("AGENTMAIL_API_KEY") == "" {
@@ -78,6 +79,21 @@ resource "agentmail_inbox" "support" {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(inboxAddress, "deactivated", "false"),
 					resource.TestCheckNoResourceAttr(inboxAddress, "signature.text"),
+				),
+			},
+			// A new username renames the inbox.
+			{
+				Config: configAt(username+"-renamed", `
+  display_name = "Terraform acceptance test updated"
+  metadata = {
+    purpose = "acceptance-test"
+  }`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(inboxAddress, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(inboxAddress, "inbox_id", username+"@agentmail.to"),
+					resource.TestCheckResourceAttr(inboxAddress, "email", username+"-renamed@agentmail.to"),
 				),
 			},
 			{
