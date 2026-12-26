@@ -32,6 +32,7 @@ var (
 	_ resource.Resource                = &inboxResource{}
 	_ resource.ResourceWithConfigure   = &inboxResource{}
 	_ resource.ResourceWithImportState = &inboxResource{}
+	_ resource.ResourceWithModifyPlan  = &inboxResource{}
 )
 
 // A replaced inbox at the same address waits for the old one's deletion, which runs in the background: this long, and
@@ -73,8 +74,9 @@ func (r *inboxResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 	replaceWhenSet := []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "An inbox with a fixed address, such as a support or billing inbox. Inboxes an application " +
-			"creates at runtime, such as one per tenant, are better left to the application. `display_name`, " +
-			"`deactivated`, `signature` and `metadata` change in place; `username`, `domain`, `pod_id` and " +
+			"creates at runtime, such as one per tenant, are better left to the application. A new `username` or " +
+			"`domain` renames the inbox: it keeps its mail, and still receives mail at the old address. " +
+			"`display_name`, `deactivated`, `signature` and `metadata` also change in place; `pod_id` and " +
 			"`client_id` replace the inbox. Deleting an inbox deletes its mail.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -83,9 +85,10 @@ func (r *inboxResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				PlanModifiers:       keepState,
 			},
 			"inbox_id": schema.StringAttribute{
-				MarkdownDescription: "ID of the inbox: its email address.",
-				Computed:            true,
-				PlanModifiers:       keepState,
+				MarkdownDescription: "ID of the inbox: the email address it was created with, also after a rename. " +
+					"Refer to the inbox by it in other resources, rather than by `email`.",
+				Computed:      true,
+				PlanModifiers: keepState,
 			},
 			"email": schema.StringAttribute{
 				MarkdownDescription: "Email address of the inbox.",
@@ -96,17 +99,19 @@ func (r *inboxResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				MarkdownDescription: "The part of the address before `@`, in lower case. Generated when not set.",
 				Optional:            true,
 				Computed:            true,
-				PlanModifiers:       replaceWhenSet,
+				PlanModifiers:       keepState,
 				Validators: []validator.String{
 					stringvalidator.RegexMatches(username, "must be a username in lower case"),
 				},
 			},
 			"domain": schema.StringAttribute{
 				MarkdownDescription: "Domain of the address: a verified domain, or a subdomain of a verified domain " +
-					"with subdomains enabled. `agentmail.to` when not set.",
+					"with subdomains enabled. `agentmail.to` when not set. An inbox moved to another domain keeps its " +
+					"address on the old one, which can't be deleted while the inbox exists: add the new domain as its " +
+					"own `agentmail_domain`.",
 				Optional:      true,
 				Computed:      true,
-				PlanModifiers: replaceWhenSet,
+				PlanModifiers: keepState,
 				Validators: []validator.String{
 					stringvalidator.RegexMatches(domainName, "must be a domain name in lower case"),
 				},
@@ -182,6 +187,22 @@ func (r *inboxResource) Configure(_ context.Context, req resource.ConfigureReque
 		return
 	}
 	r.client = c
+}
+
+// A new username or domain changes the address, so a plan with one must not promise the email in state.
+func (r *inboxResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var state, plan inboxModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !plan.Username.Equal(state.Username) || !plan.Domain.Equal(state.Domain) {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("email"), types.StringUnknown())...)
+	}
 }
 
 func (r *inboxResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -288,7 +309,7 @@ func (r *inboxResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 	}
 }
 
-// Imports by email address, which is the inbox's ID.
+// Imports by any of the inbox's addresses. Read then sets the ID.
 func (r *inboxResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), strings.ToLower(req.ID))...)
 }
@@ -344,6 +365,18 @@ func inboxFromAPI(ctx context.Context, inbox *client.Inbox, prior inboxModel, di
 // The update that brings an inbox from `current` to `desired`; empty when nothing differs.
 func inboxUpdate(ctx context.Context, current, desired inboxModel, diags *diag.Diagnostics) client.UpdateInbox {
 	var update client.UpdateInbox
+	// The part of the address the configuration leaves out stays as it is.
+	username, domain := desired.Username, desired.Domain
+	if username.IsUnknown() {
+		username = current.Username
+	}
+	if domain.IsUnknown() {
+		domain = current.Domain
+	}
+	if !username.Equal(current.Username) || !domain.Equal(current.Domain) {
+		email := username.ValueString() + "@" + domain.ValueString()
+		update.Email = &email
+	}
 	if !desired.DisplayName.IsNull() && !desired.DisplayName.IsUnknown() && !desired.DisplayName.Equal(current.DisplayName) {
 		value := desired.DisplayName.ValueString()
 		update.DisplayName = &value

@@ -84,7 +84,7 @@ func (r *apiKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				PlanModifiers:       replaces,
 			},
 			"inbox_id": schema.StringAttribute{
-				MarkdownDescription: "Inbox to scope the key to, by email address: it can then reach only that inbox.",
+				MarkdownDescription: "Inbox to scope the key to, by `inbox_id`: it can then reach only that inbox.",
 				Optional:            true,
 				PlanModifiers:       replaces,
 			},

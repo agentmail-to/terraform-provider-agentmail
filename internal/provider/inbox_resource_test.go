@@ -8,6 +8,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+
+	"github.com/agentmail-to/terraform-provider-agentmail/internal/client"
 )
 
 const inboxAddress = "agentmail_inbox.support"
@@ -134,6 +136,78 @@ func TestInboxLeavesApplicationMetadataAlone(t *testing.T) {
 				),
 			},
 		},
+	})
+}
+
+// A new username or domain renames the inbox, which keeps its ID and its mail.
+func TestInboxNewAddressRenamesInPlace(t *testing.T) {
+	api := newFakeAPI(t)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: api.factories(),
+		Steps: []resource.TestStep{
+			{Config: inboxConfig(api, "")},
+			{
+				Config: api.providerConfig() + `
+resource "agentmail_inbox" "support" {
+  username = "help"
+  domain   = "example.org"
+}
+`,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(inboxAddress, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(inboxAddress, "inbox_id", "support@example.com"),
+					resource.TestCheckResourceAttr(inboxAddress, "email", "help@example.org"),
+				),
+			},
+		},
+	})
+}
+
+// An inbox renamed outside Terraform gets its configured address back, and is not replaced.
+func TestInboxRenamedOutsideTerraformIsRenamedBack(t *testing.T) {
+	api := newFakeAPI(t)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: api.factories(),
+		Steps: []resource.TestStep{
+			{Config: inboxConfig(api, "")},
+			{
+				PreConfig: func() {
+					api.mu.Lock()
+					api.inboxes["support@example.com"].Email = "sales@example.com"
+					api.mu.Unlock()
+				},
+				Config: inboxConfig(api, ""),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(inboxAddress, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.TestCheckResourceAttr(inboxAddress, "email", "support@example.com"),
+			},
+		},
+	})
+}
+
+// A client_id that already names an inbox at another address renames that inbox, and leaves the part not set.
+func TestInboxAdoptedByClientIDIsRenamed(t *testing.T) {
+	api := newFakeAPI(t)
+	api.inboxes["old@example.com"] = &client.Inbox{
+		InboxID: "old@example.com", Email: "old@example.com", PodID: fakeDefaultPod, ClientID: "support",
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: api.factories(),
+		Steps: []resource.TestStep{{
+			Config: api.providerConfig() + `
+resource "agentmail_inbox" "support" {
+  username  = "support"
+  client_id = "support"
+}
+`,
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(inboxAddress, "inbox_id", "old@example.com"),
+				resource.TestCheckResourceAttr(inboxAddress, "email", "support@example.com"),
+			),
+		}},
 	})
 }
 

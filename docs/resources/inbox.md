@@ -3,12 +3,12 @@
 page_title: "agentmail_inbox Resource - agentmail"
 subcategory: ""
 description: |-
-  An inbox with a fixed address, such as a support or billing inbox. Inboxes an application creates at runtime, such as one per tenant, are better left to the application. display_name, deactivated, signature and metadata change in place; username, domain, pod_id and client_id replace the inbox. Deleting an inbox deletes its mail.
+  An inbox with a fixed address, such as a support or billing inbox. Inboxes an application creates at runtime, such as one per tenant, are better left to the application. A new username or domain renames the inbox: it keeps its mail, and still receives mail at the old address. display_name, deactivated, signature and metadata also change in place; pod_id and client_id replace the inbox. Deleting an inbox deletes its mail.
 ---
 
 # agentmail_inbox (Resource)
 
-An inbox with a fixed address, such as a support or billing inbox. Inboxes an application creates at runtime, such as one per tenant, are better left to the application. `display_name`, `deactivated`, `signature` and `metadata` change in place; `username`, `domain`, `pod_id` and `client_id` replace the inbox. Deleting an inbox deletes its mail.
+An inbox with a fixed address, such as a support or billing inbox. Inboxes an application creates at runtime, such as one per tenant, are better left to the application. A new `username` or `domain` renames the inbox: it keeps its mail, and still receives mail at the old address. `display_name`, `deactivated`, `signature` and `metadata` also change in place; `pod_id` and `client_id` replace the inbox. Deleting an inbox deletes its mail.
 
 ## Example Usage
 
@@ -40,7 +40,7 @@ resource "agentmail_inbox" "support" {
 - `client_id` (String) Caller-chosen unique name for the inbox, which makes its creation safe to retry. Generated when not set. Changing it replaces the inbox.
 - `deactivated` (Boolean) Whether the inbox has stopped sending and receiving mail. Mail that arrives while it is deactivated is neither delivered nor bounced, then or later. Defaults to `false`.
 - `display_name` (String) Display name, as in `Display Name <username@domain>`. When not set, AgentMail's default is kept and later changes outside Terraform are left alone.
-- `domain` (String) Domain of the address: a verified domain, or a subdomain of a verified domain with subdomains enabled. `agentmail.to` when not set.
+- `domain` (String) Domain of the address: a verified domain, or a subdomain of a verified domain with subdomains enabled. `agentmail.to` when not set. An inbox moved to another domain keeps its address on the old one, which can't be deleted while the inbox exists: add the new domain as its own `agentmail_domain`.
 - `metadata` (Map of String) Custom key-value pairs, as strings. When not set, metadata the application keeps on the inbox is left alone. When set, it is the inbox's whole metadata: other keys are removed.
 - `pod_id` (String) Pod the inbox belongs to. The organization's default pod when not set.
 - `signature` (Attributes) Signature added to every message the inbox sends. Removing it from the configuration removes it from the inbox. (see [below for nested schema](#nestedatt--signature))
@@ -51,7 +51,7 @@ resource "agentmail_inbox" "support" {
 - `created_at` (String) When the inbox was created.
 - `email` (String) Email address of the inbox.
 - `id` (String) Same as `inbox_id`.
-- `inbox_id` (String) ID of the inbox: its email address.
+- `inbox_id` (String) ID of the inbox: the email address it was created with, also after a rename. Refer to the inbox by it in other resources, rather than by `email`.
 
 <a id="nestedatt--signature"></a>
 ### Nested Schema for `signature`

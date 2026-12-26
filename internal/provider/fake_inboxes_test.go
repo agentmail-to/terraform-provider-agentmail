@@ -108,6 +108,8 @@ func (f *fakeAPI) handleInbox(w http.ResponseWriter, r *http.Request, path, now 
 			switch key {
 			case "display_name":
 				_ = json.Unmarshal(raw, &inbox.DisplayName)
+			case "email":
+				_ = json.Unmarshal(raw, &inbox.Email)
 			case "status":
 				var status string
 				_ = json.Unmarshal(raw, &status)
