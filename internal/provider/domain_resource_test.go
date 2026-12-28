@@ -340,3 +340,28 @@ func shortenRecordsWait(t *testing.T) {
 	recordsWait = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
 	t.Cleanup(func() { recordsWait = saved })
 }
+
+// An import starts with just an ID. An omitted record list must not become
+// an empty map: for_each would remove every existing DNS resource.
+func TestDomainImportRejectsMissingRecords(t *testing.T) {
+	shortenRecordsWait(t)
+	api := newFakeAPI(t)
+	addConsoleDomain(api, 20)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: api.factories(),
+		Steps: []resource.TestStep{{
+			Config: api.providerConfig() + `
+resource "agentmail_domain" "mail" {
+  domain = "mail.example.com"
+  subdomains_enabled = true
+}
+import {
+  to = agentmail_domain.mail
+  id = "mail.example.com"
+}
+`,
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile("without its DNS records"),
+		}},
+	})
+}

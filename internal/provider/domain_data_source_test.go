@@ -75,3 +75,19 @@ func TestDomainDataSourceNotFound(t *testing.T) {
 		}},
 	})
 }
+
+func TestDomainDataSourceRejectsPartialRecords(t *testing.T) {
+	shortenRecordsWait(t)
+	api := newFakeAPI(t)
+	addConsoleDomain(api, 0)
+	api.mu.Lock()
+	api.partialGets = 4
+	api.mu.Unlock()
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: api.factories(),
+		Steps: []resource.TestStep{{
+			Config:      api.providerConfig() + domainDataConfig,
+			ExpectError: regexp.MustCompile("incomplete DNS records"),
+		}},
+	})
+}

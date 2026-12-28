@@ -32,6 +32,7 @@ type fakeAPI struct {
 	// Domains whose inboxes block their delete, and how many more gets of a domain leave its records out.
 	domainInboxes  map[string]bool
 	recordlessGets map[string]int
+	partialGets    int // Number of domain GETs returning only the first record.
 	verifyCalls    map[string]int
 	// After a verify call, how many more gets of the domain before it reads VERIFIED; -1 never.
 	verifiesAfterGets map[string]int

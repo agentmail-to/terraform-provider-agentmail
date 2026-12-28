@@ -160,3 +160,23 @@ func updatedRecordKeys(prior types.Map, inbound, subdomains bool) []string {
 	}
 	return keys
 }
+
+// A partial list is not safe for for_each. In particular, losing DMARC
+// changes the apex inferred for every other record on a subdomain.
+func missingRecord[T any](domain *client.Domain, records map[string]T) string {
+	for _, key := range plannedRecordKeys(domain.ReceivesMail(), domain.SubdomainsEnabled) {
+		if _, ok := records[key]; ok {
+			continue
+		}
+		if key == recordDKIM {
+			_, one := records["dkim_1"]
+			_, two := records["dkim_2"]
+			_, three := records["dkim_3"]
+			if one && two && three {
+				continue
+			}
+		}
+		return key
+	}
+	return ""
+}

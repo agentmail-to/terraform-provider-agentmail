@@ -121,6 +121,13 @@ func (f *fakeAPI) handleDomain(w http.ResponseWriter, r *http.Request, path, now
 			writeJSON(w, http.StatusOK, d)
 			return true
 		}
+		if f.partialGets > 0 {
+			f.partialGets--
+			partial := withRecords(d)
+			partial.Records = partial.Records[:1]
+			writeJSON(w, http.StatusOK, partial)
+			return true
+		}
 		writeJSON(w, http.StatusOK, withRecords(d))
 	case r.Method == http.MethodPatch && action == "":
 		var body client.UpdateDomain

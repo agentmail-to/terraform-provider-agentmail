@@ -95,7 +95,7 @@ func (d *domainDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	domain, err := getDomainWithRecords(ctx, d.client, sleepContext, config.Domain.ValueString())
+	domain, err := getDomainWithRecords(ctx, d.client, sleepContext, config.Domain.ValueString(), nil)
 	if err != nil {
 		resp.Diagnostics.AddError("Reading AgentMail domain", err.Error())
 		return

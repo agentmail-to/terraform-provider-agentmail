@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -32,7 +33,7 @@ var (
 // a change on every plan.
 var domainName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
-// How long a create or update waits for the domain's records when the API's DNS check is slow to answer with them.
+// How long a domain read waits for the domain's records when the API's DNS check is slow to answer with them.
 var recordsWait = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
 
 func NewDomainResource() resource.Resource { return &domainResource{} }
@@ -256,7 +257,7 @@ func (r *domainResource) Read(ctx context.Context, req resource.ReadRequest, res
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	domain, err := r.client.GetDomain(ctx, state.ID.ValueString())
+	domain, err := getDomainWithRecords(ctx, r.client, r.sleep, state.ID.ValueString(), state.Records.Elements())
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -267,7 +268,7 @@ func (r *domainResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 	model := domainFromAPI(domain, state, &resp.Diagnostics)
 	// The API leaves records out when its live DNS check times out: keep the last ones rather than show them gone.
-	if len(domain.Records) == 0 && !state.Records.IsNull() && !state.Records.IsUnknown() {
+	if len(domain.Records) == 0 {
 		model.Records = state.Records
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
@@ -312,7 +313,7 @@ func (r *domainResource) ImportState(ctx context.Context, req resource.ImportSta
 
 // Reads the domain with its records, waiting a little for them when the API's DNS check is slow, and sets state.
 func (r *domainResource) readIntoState(ctx context.Context, id string, plan domainModel, state stateSetter, diags *diag.Diagnostics) {
-	domain, err := getDomainWithRecords(ctx, r.client, r.sleep, id)
+	domain, err := getDomainWithRecords(ctx, r.client, r.sleep, id, nil)
 	if err != nil {
 		diags.Append(state.SetAttribute(ctx, path.Root("id"), id)...)
 		diags.AddError("Reading AgentMail domain", err.Error())
@@ -321,23 +322,36 @@ func (r *domainResource) readIntoState(ctx context.Context, id string, plan doma
 	diags.Append(state.Set(ctx, domainFromAPI(domain, plan, diags))...)
 }
 
-// Reads a domain with its records, waiting a little for them when the API's DNS check is slow to list them, and fails
-// rather than answer without them: a for_each over an empty map would plan to delete every DNS record.
-func getDomainWithRecords(ctx context.Context, c *client.Client, sleep func(context.Context, time.Duration) error, id string) (*client.Domain, error) {
-	domain, err := c.GetDomain(ctx, id)
-	for _, wait := range recordsWait {
-		if err != nil || len(domain.Records) > 0 {
-			break
+// Only refresh may reuse a previous map, and only for an omitted list
+// when the previous records still cover the domain's current settings.
+// Never stitch together records from different responses.
+func getDomainWithRecords(ctx context.Context, c *client.Client, sleep func(context.Context, time.Duration) error, id string, prior map[string]attr.Value) (*client.Domain, error) {
+	for attempt := 0; ; attempt++ {
+		domain, err := c.GetDomain(ctx, id)
+		if err != nil {
+			return nil, err
 		}
-		if sleepErr := sleep(ctx, wait); sleepErr != nil {
-			return nil, sleepErr
+		if len(domain.Records) == 0 && missingRecord(domain, prior) == "" {
+			return domain, nil
 		}
-		domain, err = c.GetDomain(ctx, id)
+		keyed := recordsByKey(domain.Domain, domain.Records)
+		missing := missingRecord(domain, keyed)
+		if missing == "" && len(keyed) == len(domain.Records) {
+			return domain, nil
+		}
+		if attempt == len(recordsWait) {
+			if len(domain.Records) == 0 {
+				return nil, fmt.Errorf("AgentMail returned domain %s without its DNS records; run again", id)
+			}
+			if missing != "" {
+				return nil, fmt.Errorf("AgentMail returned incomplete DNS records for %s (missing %s); run again", id, missing)
+			}
+			return nil, fmt.Errorf("AgentMail returned conflicting DNS records for %s; run again", id)
+		}
+		if err := sleep(ctx, recordsWait[attempt]); err != nil {
+			return nil, err
+		}
 	}
-	if err == nil && len(domain.Records) == 0 {
-		err = fmt.Errorf("AgentMail returned domain %s without its DNS records; run again", id)
-	}
-	return domain, err
 }
 
 type stateSetter interface {
