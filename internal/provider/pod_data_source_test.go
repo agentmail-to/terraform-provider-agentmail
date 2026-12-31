@@ -2,6 +2,7 @@ package provider
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -79,4 +80,18 @@ func TestPodDataSourceMisses(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestPodResource(t *testing.T) {
+	api := newFakeAPI(t)
+	config := api.providerConfig() + `resource "agentmail_pod" "example" {
+  name = "Shared"
+  client_id = "shared"
+}`
+	resource.UnitTest(t, resource.TestCase{ProtoV6ProviderFactories: api.factories(), Steps: []resource.TestStep{
+		{Config: config, Check: resource.TestCheckResourceAttr("agentmail_pod.example", "pod_id", tenantPodID)},
+		{ResourceName: "agentmail_pod.example", ImportState: true, ImportStateVerify: true},
+		{Config: config + "\n", PlanOnly: true},
+		{Config: strings.Replace(config, "Shared", "Renamed", 1), ExpectError: regexp.MustCompile("Immutable pod")},
+	}})
 }

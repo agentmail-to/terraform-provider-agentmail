@@ -40,6 +40,7 @@ type fakeAPI struct {
 	inboxDeleting map[string]int
 	apiKeys       map[string]*client.APIKey
 	pods          map[string]*client.Pod
+	profiles      map[string]profile
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -125,7 +126,7 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
 	if f.handleDomain(w, r, path, now) || f.handleAPIKey(w, r, path, now) || f.handleInbox(w, r, path, now) ||
-		f.handlePod(w, r, path) {
+		f.handlePod(w, r, path) || f.handleProfiles(w, r, path) {
 		return
 	}
 
