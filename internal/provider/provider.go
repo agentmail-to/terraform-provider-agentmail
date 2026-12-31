@@ -124,9 +124,9 @@ func (p *agentmailProvider) Configure(ctx context.Context, req provider.Configur
 }
 
 func (p *agentmailProvider) Resources(_ context.Context) []func() resource.Resource {
-	return []func() resource.Resource{NewWebhookResource, NewDomainResource, NewDomainVerificationResource, NewInboxResource, NewAPIKeyResource}
+	return []func() resource.Resource{NewWebhookResource, NewDomainResource, NewDomainVerificationResource, NewInboxResource, NewAPIKeyResource, NewPodResource, NewMemberProfile, NewGroupProfile}
 }
 
 func (p *agentmailProvider) DataSources(_ context.Context) []func() datasource.DataSource {
-	return []func() datasource.DataSource{NewPodDataSource, NewDomainDataSource, NewWebhooksDataSource}
+	return []func() datasource.DataSource{NewPodDataSource, NewDomainDataSource, NewWebhooksDataSource, NewMemberDataSource, NewGroupDataSource}
 }

@@ -106,6 +106,10 @@ func (d *podDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 		resp.Diagnostics.AddError("Reading AgentMail pod", err.Error())
 		return
 	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, podModel(pod))...)
+}
+
+func podModel(pod *client.Pod) podDataModel {
 	model := podDataModel{
 		ID:        types.StringValue(pod.PodID),
 		PodID:     types.StringValue(pod.PodID),
@@ -116,5 +120,5 @@ func (d *podDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 	if pod.ClientID != "" {
 		model.ClientID = types.StringValue(pod.ClientID)
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, model)...)
+	return model
 }
